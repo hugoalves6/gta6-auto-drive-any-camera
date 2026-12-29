@@ -1,0 +1,58 @@
+# Auto Drive in Any Camera
+
+GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, hold a button, and the game's own driving AI takes you there.
+
+It is a single Luau script for the VISE mod loader and changes no game files.
+
+## Install
+
+You need VISE and game build 1.0.2.1.
+
+1. Download `auto_drive.luau`.
+2. Put it in VISE's `scripts` folder.
+
+To uninstall, delete the file.
+
+## Controls
+
+| Controller | Keyboard | Action |
+|---|---|---|
+| Hold B | Hold R or Backspace | Start or stop auto drive |
+| RT | W | Faster |
+| LT | S | Slower |
+
+You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Hold B to take the car back.
+
+The keyboard keys are fixed. If you rebound B, edit `TOGGLE_KEYS` at the top of the script.
+
+## Speeds
+
+| Speed | Target | Driving |
+|---|---|---|
+| Slow | 75% of the road's limit | Lawful |
+| Normal | The road's limit | Lawful |
+| Fast | The car's top speed | Normal traffic behaviour |
+| Reckless | The car's top speed | Set to ignore lights, lanes and pedestrians |
+
+In the lawful speeds, the script also slows down if the car ends up on the wrong side of the road and turns the headlights on at night.
+
+## Known limits
+
+- In the cinematic camera, the game's own auto drive is used instead.
+- It does not react when police try to pull you over. Hold B and stop the car yourself.
+- It is made for road vehicles. Don't use it in boats or aircraft.
+- The Reckless driving flags use GTA V's meanings, which are not confirmed for GTA 6.
+
+## Development
+
+`auto_drive_test.luau` runs the script against a fake game. You need the [Luau](https://github.com/luau-lang/luau/releases) command-line tool:
+
+```sh
+sed '/^--INSERT/r auto_drive.luau' auto_drive_test.luau > run.luau && luau run.luau
+```
+
+`6mods.json` is the manifest for gta6-mods.io. To build the package, zip it together with `auto_drive.luau`.
+
+## License
+
+[MIT](LICENSE)

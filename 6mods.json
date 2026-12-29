@@ -1,0 +1,15 @@
+{
+  "$schema": "https://gta6-mods.io/schema/mod-manifest-3.json",
+  "$docs": "https://gta6-mods.io/creators/manifest",
+  "format": 3,
+  "gameBuilds": ["1.0.2.1"],
+  "requires": ["vise"],
+  "operations": [
+    {
+      "op": "add",
+      "root": "vise",
+      "target": "scripts/auto_drive.luau",
+      "source": "auto_drive.luau"
+    }
+  ]
+}
