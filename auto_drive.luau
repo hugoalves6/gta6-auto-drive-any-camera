@@ -1,6 +1,6 @@
 --!strict
 -- Auto drive to the map waypoint in any camera.
--- D-pad down (the game's own menu in a vehicle), then A, turns it on and off.
+-- Tap D-pad down (held, it is the game's own list), then A, turns it on and off.
 -- On a keyboard: Down, then Enter.
 -- While it drives, RT / LT (W / S) change speed: slow, normal, fast, reckless.
 -- Only the same buttons give the car back.
@@ -10,12 +10,13 @@ local UI = require("ui_kit")
 local Vise = require("vise_helpers")
 
 local DRIVE_CONTROLS = { "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_HANDBRAKE", "INPUT_VEH_MOVE_LR" }
-local MENU_S = 2.0 -- A still counts this long after down is let go
+local TAP_S = 0.3 -- down for longer is a hold, for the game's list
+local MENU_S = 2.0 -- A still counts this long after a tap
 local PAUSE_GAP_S = 0.5
 -- shortcut: the game's button list can't be read, so our rows sit above its three;
 -- raise this if a longer list or another mod is in the way
 local ROWS_UP = 3
-local ROW_H = UI.look.u(41) -- the game's own row spacing, measured from screenshots
+local ROW_H = UI.look.u(50) -- the game's own row spacing, measured from screenshots
 local SLOW_SHARE = 0.75 -- of the road's limit
 local MODES = { "slow", "normal", "fast", "reckless" }
 -- shortcut: GTA V's flag meanings (swerve round cars, short cuts, change lanes, oncoming
@@ -32,6 +33,7 @@ local speed = 0.0
 local speed_set_ms = 0.0
 local against_s = 0.0
 local faster_was, slower_was = false, false
+local down_s = 0.0
 local menu_s = 0.0
 local accept_was = false
 local can_start = false
@@ -138,9 +140,16 @@ vise.on_tick(function(_dt: number)
     message_left = math.max(0, message_left - elapsed)
 
     local down = vise.input.pad_is_down("DPAD_DOWN") or vise.input.is_down("DOWN")
-    menu_s = if down then MENU_S else math.max(0, menu_s - elapsed)
+    if down then
+        down_s += elapsed
+    elseif down_s > 0 then
+        menu_s = if down_s < TAP_S then MENU_S else 0
+        down_s = 0
+    else
+        menu_s = math.max(0, menu_s - elapsed)
+    end
     local accept = vise.input.pad_is_down("A") or vise.input.is_down("ENTER")
-    local toggled = menu_s > 0 and accept and not accept_was
+    local toggled = (down or menu_s > 0) and accept and not accept_was
     accept_was = accept
     -- Only new presses count: gas is often still held when auto drive starts.
     local faster = vise.input.pad_is_down("RT") or vise.input.is_down("W")
@@ -153,7 +162,7 @@ vise.on_tick(function(_dt: number)
         return
     end
     can_start = false
-    if not active_veh and menu_s <= 0 then
+    if not active_veh and not down and menu_s <= 0 then
         return
     end
 
@@ -215,6 +224,9 @@ local function two_buttons(row: number, words: string, first: { any }, second: {
 end
 
 UI.hud(function()
+    if down_s >= TAP_S then
+        return -- the game shows its own list now
+    end
     if active_veh then
         local H = UI.look.hints
         UI.text("AUTO DRIVE: " .. string.upper(MODES[mode]), UI.draw.width() - H.right, row_y(2),

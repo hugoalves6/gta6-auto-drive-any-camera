@@ -12,7 +12,7 @@ local env = {
                     g.hints += 1
                     g.offer = l[1][2] == "Auto drive"
                     if l[1][1] == "btn_rt" then g.at_end = l[1][3] end
-                    assert(y <= 1002 - 3 * 41, "clear of the game's three rows")
+                    assert(y <= 1002 - 3 * 50, "clear of the game's three rows")
                     return 100
                 end,
                 look = { u = function(v) return v end, hints = { cap_top = 1002, cap = 1, right = 32 } },
@@ -90,12 +90,17 @@ g.wp = true; tap("A"); expect("A alone does nothing", 0, 0)
 tap("DPAD_DOWN"); assert(g.offer, "auto drive offered in the menu"); expect("down alone does nothing", 0, 0)
 for _ = 1, 5 do step(499) end; g.hints = 0; step(); assert(g.hints == 0, "offer gone with the menu")
 tap("A"); expect("A too late", 0, 0)
+keys.DPAD_DOWN = true; for _ = 1, 5 do step(100) end
+g.hints = 0; step(); keys.DPAD_DOWN = nil; step(); assert(g.hints == 0, "holding down shows only the game's list")
+tap("A"); expect("A after a hold", 0, 0)
 g.cine = true; toggle(); expect("cinematic is left to the game", 0, 0)
 g.cine = false; g.seat = "npc"; toggle(); expect("passenger", 0, 0)
 g.seat = "ped"; keys.RT = true; step(); toggle(); expect("starts with gas held", 1, 0)
 step(); expect("held gas changes nothing", 1, 0)
 keys.RT = nil; tap("SPACE"); tap("B"); tap("A"); expect("nothing else gives the car back", 1, 0)
 assert(g.blocked > 0 and g.hints > 0, "pedals blocked, controls shown")
+keys.DPAD_DOWN = true; for _ = 1, 5 do step(100) end; g.hints = 0; step(); assert(g.hints == 0, "hidden while down is held")
+keys.DPAD_DOWN = nil; step(); assert(g.hints > 0, "back after")
 toggle(); g.hints = 0; step(); expect("down + A gives it back", 1, 1); assert(g.hints == 0, "controls hidden")
 toggle("DOWN", "ENTER"); expect("keyboard starts", 2, 1)
 g.x = 500; step(); expect("moved waypoint", 3, 1)

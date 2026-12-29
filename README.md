@@ -25,7 +25,7 @@ To uninstall, delete the file.
 
 You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Press D-pad down, then A to take the car back.
 
-Press A within two seconds of D-pad down. The available buttons are shown at the bottom right, above the game's own list. If another mod draws there too, raise `ROWS_UP` at the top of the script.
+Tap D-pad down and press A within two seconds. The available buttons are shown at the bottom right, and hidden while you hold D-pad down for the game's own list. If another mod draws there too, raise `ROWS_UP` at the top of the script.
 
 The keyboard keys are fixed.
 
