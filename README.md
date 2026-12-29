@@ -1,5 +1,7 @@
 # Auto Drive in Any Camera
 
+![Auto Drive in any camera](cover.png)
+
 GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, hold a button, and the game's own driving AI takes you there.
 
 It is a single Luau script for the VISE mod loader and changes no game files.
@@ -8,7 +10,7 @@ It is a single Luau script for the VISE mod loader and changes no game files.
 
 You need VISE and game build 1.0.2.1.
 
-1. Download `auto_drive.luau`.
+1. Download `auto_drive.luau` from the [latest release](https://github.com/hugoalves6/gta6-auto-drive-any-camera/releases/latest).
 2. Put it in VISE's `scripts` folder.
 
 To uninstall, delete the file.
