@@ -2,7 +2,7 @@
 
 ![Auto Drive in any camera](cover.png)
 
-GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, hold a button, and the game's own driving AI takes you there.
+GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, press two buttons, and the game's own driving AI takes you there.
 
 It is a single Luau script for the VISE mod loader and changes no game files.
 
@@ -19,13 +19,15 @@ To uninstall, delete the file.
 
 | Controller | Keyboard | Action |
 |---|---|---|
-| Hold B | Hold R or Backspace | Start or stop auto drive |
+| D-pad down, then A | Down, then Enter | Start or stop auto drive |
 | RT | W | Faster |
 | LT | S | Slower |
 
-You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Hold B to take the car back.
+You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Press D-pad down, then A to take the car back.
 
-The keyboard keys are fixed. If you rebound B, edit `TOGGLE_KEYS` at the top of the script.
+Press A within two seconds of D-pad down. The available buttons are shown at the bottom right, above the game's own list. If another mod draws there too, raise `ROWS_UP` at the top of the script.
+
+The keyboard keys are fixed.
 
 ## Speeds
 
@@ -41,7 +43,7 @@ In the lawful speeds, the script also slows down if the car ends up on the wrong
 ## Known limits
 
 - In the cinematic camera, the game's own auto drive is used instead.
-- It does not react when police try to pull you over. Hold B and stop the car yourself.
+- It does not react when police try to pull you over. Stop auto drive and pull over yourself.
 - It is made for road vehicles. Don't use it in boats or aircraft.
 - The Reckless driving flags use GTA V's meanings, which are not confirmed for GTA 6.
 

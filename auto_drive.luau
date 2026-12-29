@@ -1,18 +1,21 @@
 --!strict
--- Auto drive to the map waypoint in any camera, on the cinematic camera's own button.
--- Hold pad B, or its keys in bindings.ini (R, Backspace), to turn it on and off.
+-- Auto drive to the map waypoint in any camera.
+-- D-pad down (the game's own menu in a vehicle), then A, turns it on and off.
+-- On a keyboard: Down, then Enter.
 -- While it drives, RT / LT (W / S) change speed: slow, normal, fast, reckless.
--- As in the cinematic camera, only B gives the car back.
+-- Only the same buttons give the car back.
 -- Slow and normal keep to what police stop you for: limit, lights, lane, headlights.
 
 local UI = require("ui_kit")
 local Vise = require("vise_helpers")
 
--- shortcut: B's keyboard keys copied from bindings.ini, change them here if you rebind B
-local TOGGLE_KEYS = { "R", "BACKSPACE" }
 local DRIVE_CONTROLS = { "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_HANDBRAKE", "INPUT_VEH_MOVE_LR" }
-local HOLD_S = 0.5
+local MENU_S = 2.0 -- A still counts this long after down is let go
 local PAUSE_GAP_S = 0.5
+-- shortcut: the game's button list can't be read, so our rows sit above its three;
+-- raise this if a longer list or another mod is in the way
+local ROWS_UP = 3
+local ROW_H = UI.look.u(41) -- the game's own row spacing, measured from screenshots
 local SLOW_SHARE = 0.75 -- of the road's limit
 local MODES = { "slow", "normal", "fast", "reckless" }
 -- shortcut: GTA V's flag meanings (swerve round cars, short cuts, change lanes, oncoming
@@ -29,7 +32,9 @@ local speed = 0.0
 local speed_set_ms = 0.0
 local against_s = 0.0
 local faster_was, slower_was = false, false
-local held_s = 0.0
+local menu_s = 0.0
+local accept_was = false
+local can_start = false
 local last_ms = vise.perf.now_ms()
 local message = ""
 local message_left = 0.0
@@ -38,15 +43,6 @@ local function say(text: string)
     message = text
     message_left = 2.5
     vise.log("auto_drive: " .. text)
-end
-
-local function toggle_down(): boolean
-    for _, key in TOGGLE_KEYS do
-        if vise.input.is_down(key) then
-            return true
-        end
-    end
-    return vise.input.pad_is_down("B")
 end
 
 -- The pedals change speed here, so the game must not act on them too.
@@ -141,10 +137,11 @@ vise.on_tick(function(_dt: number)
     last_ms = now
     message_left = math.max(0, message_left - elapsed)
 
-    -- True once per hold, on the tick it reaches HOLD_S.
-    local held_before = held_s
-    held_s = if toggle_down() then held_s + elapsed else 0
-    local toggled = held_before < HOLD_S and held_s >= HOLD_S
+    local down = vise.input.pad_is_down("DPAD_DOWN") or vise.input.is_down("DOWN")
+    menu_s = if down then MENU_S else math.max(0, menu_s - elapsed)
+    local accept = vise.input.pad_is_down("A") or vise.input.is_down("ENTER")
+    local toggled = menu_s > 0 and accept and not accept_was
+    accept_was = accept
     -- Only new presses count: gas is often still held when auto drive starts.
     local faster = vise.input.pad_is_down("RT") or vise.input.is_down("W")
     local slower = vise.input.pad_is_down("LT") or vise.input.is_down("S")
@@ -152,16 +149,19 @@ vise.on_tick(function(_dt: number)
     faster_was, slower_was = faster, slower
 
     if elapsed > PAUSE_GAP_S then
-        held_s = math.huge -- the B that closes the map does not count until released
+        menu_s = 0 -- presses from before a pause do not count
         return
     end
-    if not active_veh and not toggled then
+    can_start = false
+    if not active_veh and menu_s <= 0 then
         return
     end
 
     local ped = Vise.player_ped()
     local veh = ped and driven_vehicle(ped)
     local has_waypoint, x, y, z = Vise.get_waypoint_coords()
+    -- The cinematic camera has the game's own auto drive.
+    can_start = not active_veh and veh ~= nil and has_waypoint and not in_cinematic()
 
     if active_veh then
         if not ped or veh ~= active_veh then
@@ -187,10 +187,9 @@ vise.on_tick(function(_dt: number)
                 stop(ped, "the game refused the new route")
             end
         end
-    elseif veh and has_waypoint and not in_cinematic() then
-        -- In the cinematic camera the game's own auto drive answers this button.
+    elseif toggled and can_start then
         against_s = 0
-        if drive(veh, x, y, z) then
+        if drive(veh :: string, x, y, z) then
             active_veh = veh
             say("Auto drive on: " .. MODES[mode])
         else
@@ -205,15 +204,25 @@ vise.on_unload(function()
     end
 end)
 
+local function row_y(row: number): number
+    return UI.look.hints.cap_top - (ROWS_UP + row) * ROW_H
+end
+
+-- One row as the game draws them: words, then two buttons, against the right edge.
+local function two_buttons(row: number, words: string, first: { any }, second: { any })
+    local left = UI.hints({ { second[1], "", second[2] } }, nil, row_y(row))
+    UI.hints({ { first[1], words, first[2] } }, left + UI.look.u(10), row_y(row))
+end
+
 UI.hud(function()
     if active_veh then
-        local left = UI.hints({
-            { "btn_lt", "Slower", mode == 1 },
-            { "btn_rt", "Faster", mode == #MODES },
-            { "back", "Hold to stop" },
-        })
-        UI.text("AUTO DRIVE: " .. string.upper(MODES[mode]), left, UI.look.hints.cap_top,
-            { size = UI.draw.cap_size(UI.look.hints.cap, "heavy"), face = "heavy", align = "right", capline = true })
+        local H = UI.look.hints
+        UI.text("AUTO DRIVE: " .. string.upper(MODES[mode]), UI.draw.width() - H.right, row_y(2),
+            { size = UI.draw.cap_size(H.cap, "heavy"), face = "heavy", align = "right", capline = true })
+        two_buttons(1, "Speed", { "btn_lt", mode == 1 }, { "btn_rt", mode == #MODES })
+        two_buttons(0, "Stop", { "btn_dpad_down" }, { "accept" })
+    elseif menu_s > 0 and can_start then
+        UI.hints({ { "accept", "Auto drive" } }, nil, row_y(0))
     elseif message_left > 0 then
         UI.text(message, 40, 40, { size = 28, face = "heavy" })
     end
