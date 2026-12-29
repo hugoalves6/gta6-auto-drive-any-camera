@@ -38,14 +38,14 @@ The keyboard keys are fixed.
 | Fast | The car's top speed | Normal traffic behaviour |
 | Reckless | The car's top speed | Set to ignore lights, lanes and pedestrians |
 
-In the lawful speeds, the script also slows down if the car ends up on the wrong side of the road and turns the headlights on at night.
+In the lawful speeds, the script also turns the headlights on at night.
 
 ## Known limits
 
 - In the cinematic camera, the game's own auto drive is used instead.
 - It does not react when police try to pull you over. Stop auto drive and pull over yourself.
 - It is made for road vehicles. Don't use it in boats or aircraft.
-- The Reckless driving flags use GTA V's meanings, which are not confirmed for GTA 6.
+- The driving flags use GTA V's meanings, which are only partly confirmed for GTA 6.
 
 ## Development
 

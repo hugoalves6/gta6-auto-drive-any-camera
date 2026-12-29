@@ -2,7 +2,7 @@
 --   sed '/^--INSERT/r auto_drive.luau' auto_drive_test.luau > run.luau && luau run.luau
 local ticks, unload, draw = {}, nil, nil
 local clock, keys = 0, {}
-local g = { wp = true, x = 100, cine = false, seat = "ped", veh = "car", drives = 0, clears = 0, limit = 20, speed = 0, flags = 0, against = -1, blocked = 0, hints = 0, lights = 0, night = false }
+local g = { wp = true, x = 100, cine = false, seat = "ped", veh = "car", drives = 0, clears = 0, limit = 20, speed = 0, flags = 0, blocked = 0, hints = 0, lights = 0, night = false }
 local env = {
     require = function(name)
         if name == "ui_kit" then
@@ -23,7 +23,7 @@ local env = {
             current_vehicle = function() return g.veh end,
             player_ped = function() return "ped" end,
             get_waypoint_coords = function() return g.wp, g.x, 0, 0 end,
-            AUTO_DRIVE_MODE = 0, AUTO_DRIVE_FLAGS = 0x104083, AUTO_DRIVE_STOP_RANGE = 5, AUTO_DRIVE_STRAIGHT_DIST = 8,
+            AUTO_DRIVE_MODE = 0, AUTO_DRIVE_STOP_RANGE = 5, AUTO_DRIVE_STRAIGHT_DIST = 8,
             VEHICLE_LIGHTS = { OFF = 1, ON = 2 },
             is_night_time = function() return g.night end,
             set_vehicle_lights = function(_, m) g.lights = m; return true end,
@@ -46,8 +46,6 @@ local env = {
                     return
                 end
                 if name == "PAD::DISABLE_CONTROL_ACTION" then g.blocked += 1; return end
-                if name == "PLAYER::PLAYER_ID" then return 0 end
-                if name == "PLAYER::GET_TIME_SINCE_PLAYER_DROVE_AGAINST_TRAFFIC" then return g.against end
                 if name == "VEHICLE::_GET_HEADLIGHT_STATE" then return g.lights end
                 if name == "TASK::CLEAR_PED_TASKS" then g.clears += 1; return end
                 if name == "VEHICLE::GET_PED_IN_VEHICLE_SEAT" then return g.seat end
@@ -119,15 +117,12 @@ g.veh = "car"; toggle(); settles("normal is the limit", 20)
 g.limit = 30; settles("follows the road", 30)
 g.limit = 0; settles("no limit keeps the last", 30)
 tap("RT"); settles("fast is the car's top speed", 60)
-assert(g.flags == 0x104083, "fast keeps the traffic rules")
-g.against = 0; settles("fast ignores the lane check", 60); g.against = -1
-tap("W"); settles("reckless is top speed", 60); assert(g.flags == 0xC0224, "reckless flags")
+assert(g.flags == 0x40100083, "fast keeps the traffic rules")
+tap("W"); settles("reckless is top speed", 60); assert(g.flags == 0x400C0224, "reckless flags")
 tap("RT"); settles("reckless is the last", 60); assert(g.at_end, "faster greyed out")
-tap("LT"); assert(g.flags == 0x104083, "fast has the traffic rules back")
+tap("LT"); assert(g.flags == 0x40100083, "fast has the traffic rules back")
 tap("LT"); tap("S"); tap("LT"); settles("slow is under the limit", 22.5)
 local before = g.drives; settles("steady", 22.5); assert(g.drives == before, "no needless restarts")
-g.against = 0; for _ = 1, 10 do step(100) end; settles("wrong side: slows down", 8)
-g.against = 5000; for _ = 1, 3 do step(500) end; settles("back in lane", 22.5)
 g.lights = 1; step(); assert(g.lights == 1, "day: lights left alone")
 g.night = true; step(); assert(g.lights == 2, "night: lights on")
 toggle(); tap("RT"); toggle(); settles("a pedal while off changes nothing", 22.5)

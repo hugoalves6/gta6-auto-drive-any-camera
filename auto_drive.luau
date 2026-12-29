@@ -4,7 +4,7 @@
 -- On a keyboard: Down, then Enter.
 -- While it drives, RT / LT (W / S) change speed: slow, normal, fast, reckless.
 -- Only the same buttons give the car back.
--- Slow and normal keep to what police stop you for: limit, lights, lane, headlights.
+-- Slow and normal keep to what police stop you for: limit, lights, headlights.
 
 local UI = require("ui_kit")
 local Vise = require("vise_helpers")
@@ -20,10 +20,11 @@ local ROW_H = UI.look.u(50) -- the game's own row spacing, measured from screens
 local SLOW_SHARE = 0.75 -- of the road's limit
 local MODES = { "slow", "normal", "fast", "reckless" }
 -- shortcut: GTA V's flag meanings (swerve round cars, short cuts, change lanes, oncoming
--- lanes; no stopping for cars, people or lights), check them in game on this build
-local RECKLESS_FLAGS = 0xC0224
-local WRONG_SIDE_S = 1.5 -- against the traffic this long: slow down (police act at 6 s)
-local WRONG_SIDE_SPEED = 8.0 -- m/s, under the 9 m/s police need
+-- lanes, join in the road's direction; no stopping for cars, people or lights), check them in game on this build
+local RECKLESS_FLAGS = 0x400C0224
+-- Normal traffic's flags (0x104083) without 0x4000, which kept the car under the limit, and
+-- with 0x40000000 (V: join in the road's direction), so a wrong-way start turns round
+local ROAD_FLAGS = 0x40100083
 
 local active_veh: string? = nil
 local wx, wy, wz = 0.0, 0.0, 0.0
@@ -31,7 +32,6 @@ local mode = 2
 local road_limit = 13.0 -- m/s, until the game gives one; then the last one it gave
 local speed = 0.0
 local speed_set_ms = 0.0
-local against_s = 0.0
 local faster_was, slower_was = false, false
 local down_s = 0.0
 local menu_s = 0.0
@@ -78,17 +78,6 @@ local function lawful(): boolean
     return mode <= 2
 end
 
--- Builds up while the game says you drive against the traffic, and drains after.
-local function watch_lane(elapsed: number)
-    local ok_id, id = pcall(vise.native.call, "PLAYER::PLAYER_ID", "->i32")
-    if not ok_id then
-        return
-    end
-    local ok, ms = pcall(vise.native.call, "PLAYER::GET_TIME_SINCE_PLAYER_DROVE_AGAINST_TRAFFIC", "i32->i32", id)
-    local against = ok and type(ms) == "number" and ms >= 0 and ms < 600
-    against_s = math.clamp(against_s + (if against then elapsed else -elapsed), 0, 3)
-end
-
 local function lights_on_at_night(veh: string)
     local ok, state = pcall(vise.native.call, "VEHICLE::_GET_HEADLIGHT_STATE", "h->i32", veh)
     if ok and state == Vise.VEHICLE_LIGHTS.OFF and Vise.is_night_time() then
@@ -109,8 +98,7 @@ local function wanted_speed(veh: string): number
     if ok and type(limit) == "number" and limit >= 2 and limit <= 60 then
         road_limit = limit
     end
-    local lawful_speed = if MODES[mode] == "slow" then road_limit * SLOW_SHARE else road_limit
-    return if lawful() and against_s > WRONG_SIDE_S then math.min(lawful_speed, WRONG_SIDE_SPEED) else lawful_speed
+    return if MODES[mode] == "slow" then road_limit * SLOW_SHARE else road_limit
 end
 
 local function drive(veh: string, x: number, y: number, z: number): boolean
@@ -119,7 +107,7 @@ local function drive(veh: string, x: number, y: number, z: number): boolean
     speed_set_ms = vise.perf.now_ms()
     local ok, err = pcall(vise.native.call, "TASK::_TASK_VEHICLE_DRIVE_TO_COORD_2", "h,v3,f32,i32,i32,f32,f32->",
         veh, x, y, z, speed, Vise.AUTO_DRIVE_MODE,
-        if MODES[mode] == "reckless" then RECKLESS_FLAGS else Vise.AUTO_DRIVE_FLAGS,
+        if MODES[mode] == "reckless" then RECKLESS_FLAGS else ROAD_FLAGS,
         Vise.AUTO_DRIVE_STOP_RANGE, Vise.AUTO_DRIVE_STRAIGHT_DIST)
     if not ok then
         vise.log("auto_drive: the drive task failed: " .. tostring(err))
@@ -186,7 +174,6 @@ vise.on_tick(function(_dt: number)
             mode = new_mode
             local moved = math.abs(x - wx) + math.abs(y - wy) > 1
             if lawful() then
-                watch_lane(elapsed)
                 lights_on_at_night(active_veh)
             end
             -- Slow down at once, but speed up at most once a second: a limit may flicker.
@@ -197,7 +184,6 @@ vise.on_tick(function(_dt: number)
             end
         end
     elseif toggled and can_start then
-        against_s = 0
         if drive(veh :: string, x, y, z) then
             active_veh = veh
             say("Auto drive on: " .. MODES[mode])
