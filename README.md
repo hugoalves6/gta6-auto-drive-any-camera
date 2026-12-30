@@ -1,8 +1,8 @@
-# Auto Drive in Any Camera
+# Auto Drive
 
-![Auto Drive in any camera](cover.png)
+![Auto Drive](cover.png)
 
-GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, press two buttons, and the game's own autopilot follows the GPS route there.
+Auto drive for GTA 6: set a waypoint, press two buttons, and the game's own autopilot follows the GPS route there. You don't need a passenger or the cinematic camera.
 
 It is a single Luau script for the VISE mod loader and changes no game files.
 
