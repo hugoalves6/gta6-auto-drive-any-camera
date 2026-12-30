@@ -2,7 +2,7 @@
 
 ![Auto Drive in any camera](cover.png)
 
-GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, press two buttons, and the game's own driving AI takes you there.
+GTA 6 only lets you use auto drive in the cinematic camera. This mod brings it to the other cameras: set a waypoint, press two buttons, and the game's own autopilot follows the GPS route there.
 
 It is a single Luau script for the VISE mod loader and changes no game files.
 
@@ -23,7 +23,7 @@ To uninstall, delete the file.
 | RT | W | Faster |
 | LT | S | Slower |
 
-You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Press D-pad down, then A to take the car back.
+You need a waypoint on the map and must be in the driver's seat. While auto drive is on, the pedals, handbrake and steering are blocked. Press D-pad down, then A to take the car back. It also turns itself off about two seconds after the car parks near the waypoint.
 
 Tap D-pad down and press A within two seconds. The available buttons are shown at the bottom right, and hidden while you hold D-pad down for the game's own list. If another mod draws there too, raise `ROWS_UP` at the top of the script.
 
@@ -35,8 +35,8 @@ The keyboard keys are fixed.
 |---|---|---|
 | Slow | 75% of the road's limit | Lawful |
 | Normal | The road's limit | Lawful |
-| Fast | The car's top speed | Normal traffic behaviour |
-| Reckless | The car's top speed | Set to ignore lights, lanes and pedestrians |
+| Fast | 80 mph | Normal traffic behaviour |
+| Reckless | The car's top speed | Aggressive: set to ignore lights, lanes and pedestrians, and may leave the road to overtake |
 
 In the lawful speeds, the script also turns the headlights on at night.
 

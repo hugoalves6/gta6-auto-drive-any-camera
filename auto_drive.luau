@@ -17,21 +17,30 @@ local PAUSE_GAP_S = 0.5
 -- raise this if a longer list or another mod is in the way
 local ROWS_UP = 3
 local ROW_H = UI.look.u(50) -- the game's own row spacing, measured from screenshots
+local LIMIT_HOLD_MS = 1000 -- at junctions the limit flickers between two roads
 local SLOW_SHARE = 0.75 -- of the road's limit
+local FAST_SPEED = 80 / 2.237 -- 80 mph, meant to outrun the tracker in stolen cars
 local MODES = { "slow", "normal", "fast", "reckless" }
--- shortcut: GTA V's flag meanings (swerve round cars, short cuts, change lanes, oncoming
--- lanes, join in the road's direction; no stopping for cars, people or lights), check them in game on this build
-local RECKLESS_FLAGS = 0x400C0224
--- Normal traffic's flags (0x104083) without 0x4000, which kept the car under the limit, and
--- with 0x40000000 (V: join in the road's direction), so a wrong-way start turns round
-local ROAD_FLAGS = 0x40100083
+-- shortcut: GTA V's flag meanings (swerve round moving and stopped cars, off the road if need be, short cuts, change lanes, oncoming
+-- lanes; no stopping for cars, people or lights), check them in game on this build
+local RECKLESS_FLAGS = 0xC032C
+local ROAD_FLAGS = 0x104083 -- the autopilot's own default
+-- The game's autopilot works in stages. 3 follows the GPS route; it falls back to 2, a crawl,
+-- after a missed turn, and is then asked for 3 again.
+local ROUTE_STAGE = 3
+local STAGE_CHECK_MS = 3000 -- each new request makes it start over, so not too often
+local ARRIVING_M = 60 -- it parks on the road, some way from the waypoint
+local PARKED_MS = 2000
 
 local active_veh: string? = nil
 local wx, wy, wz = 0.0, 0.0, 0.0
+local stage_ms = 0.0
+local moving_ms = 0.0 -- when the car last moved, or was still on its way
 local mode = 2
+local driver_reckless = false
 local road_limit = 13.0 -- m/s, until the game gives one; then the last one it gave
 local speed = 0.0
-local speed_set_ms = 0.0
+local seen_limit, seen_ms = 0.0, 0.0
 local faster_was, slower_was = false, false
 local down_s = 0.0
 local menu_s = 0.0
@@ -54,8 +63,34 @@ local function block_driving()
     end
 end
 
+-- How hard the AI drives: without this it creeps through bends and dirt even at top speed.
+-- shortcut: the game's own values can't be read, so leaving reckless sets the middle ones.
+local function set_driver(ped: string?, reckless: boolean)
+    if not ped or reckless == driver_reckless then
+        return
+    end
+    driver_reckless = reckless
+    for name, value in {
+        ["PED::SET_DRIVER_ABILITY"] = 1.0,
+        ["PED::SET_DRIVER_AGGRESSIVENESS"] = if reckless then 1.0 else 0.5,
+        ["PED::SET_DRIVER_RACING_MODIFIER"] = if reckless then 1.0 else 0.0,
+    } do
+        local ok, err = pcall(vise.native.call, name, "h,f32->", ped, value)
+        if not ok then
+            vise.log("auto_drive: " .. name .. " failed: " .. tostring(err))
+        end
+    end
+end
+
 local function stop(ped: string?, why: string)
+    if active_veh then
+        local cleared, problem = pcall(vise.native.call, "TASK::CLEAR_VEHICLE_TASKS", "h->", active_veh)
+        if not cleared then
+            vise.log("auto_drive: could not clear the autopilot: " .. tostring(problem))
+        end
+    end
     active_veh = nil
+    set_driver(Vise.player_ped(), false)
     if ped then
         local ok, err = pcall(vise.native.call, "TASK::CLEAR_PED_TASKS", "h,b->", ped, false)
         if not ok then
@@ -87,32 +122,51 @@ end
 
 -- m/s for the current mode; the game's driving AI slows down for curves itself.
 local function wanted_speed(veh: string): number
-    if not lawful() then
+    local ok, limit = pcall(vise.native.call, "VEHICLE::_GET_SEGMENT_SPEED_LIMIT_FOR_VEHICLE", "h,b->f32", veh, false)
+    -- Junctions and off-road give no usable limit: keep the last one.
+    if ok and type(limit) == "number" and limit >= 2 and limit <= 60 then
+        local now = vise.perf.now_ms()
+        if math.abs(limit - seen_limit) > 0.5 then
+            seen_limit, seen_ms = limit, now
+        end
+        if not active_veh or now - seen_ms > LIMIT_HOLD_MS then
+            road_limit = limit
+        end
+    end
+    if MODES[mode] == "fast" then
+        return FAST_SPEED
+    end
+    if MODES[mode] == "reckless" then
         local ok, top = pcall(vise.native.call, "VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED", "h->f32", veh)
         if ok and type(top) == "number" and top > 0 then
             return top
         end
-    end
-    local ok, limit = pcall(vise.native.call, "VEHICLE::_GET_SEGMENT_SPEED_LIMIT_FOR_VEHICLE", "h,b->f32", veh, false)
-    -- Junctions and off-road give no usable limit: keep the last one.
-    if ok and type(limit) == "number" and limit >= 2 and limit <= 60 then
-        road_limit = limit
     end
     return if MODES[mode] == "slow" then road_limit * SLOW_SHARE else road_limit
 end
 
 local function drive(veh: string, x: number, y: number, z: number): boolean
     wx, wy, wz = x, y, z
+    set_driver(Vise.player_ped(), MODES[mode] == "reckless")
     speed = wanted_speed(veh)
-    speed_set_ms = vise.perf.now_ms()
-    local ok, err = pcall(vise.native.call, "TASK::_TASK_VEHICLE_DRIVE_TO_COORD_2", "h,v3,f32,i32,i32,f32,f32->",
-        veh, x, y, z, speed, Vise.AUTO_DRIVE_MODE,
-        if MODES[mode] == "reckless" then RECKLESS_FLAGS else ROAD_FLAGS,
-        Vise.AUTO_DRIVE_STOP_RANGE, Vise.AUTO_DRIVE_STRAIGHT_DIST)
+    stage_ms = vise.perf.now_ms()
+    local ok, err = pcall(vise.native.call, "TASK::_TASK_VEHICLE_AUTOPILOT_TO_COORD", "h,i32,v3,f32,i32->",
+        veh, ROUTE_STAGE, x, y, z, speed, if MODES[mode] == "reckless" then RECKLESS_FLAGS else ROAD_FLAGS)
     if not ok then
         vise.log("auto_drive: the drive task failed: " .. tostring(err))
     end
     return ok
+end
+
+-- Off the route stage: arriving when the waypoint is near, lost when it is not.
+local function off_route_stage(veh: string): (boolean, boolean)
+    local ok, stage = pcall(vise.native.call, "TASK::_GET_CAR_AUTOPILOT_STATE", "h->i32", veh)
+    local fine, cx, cy = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    if not ok or not fine or stage == ROUTE_STAGE then
+        return false, false
+    end
+    local near = math.sqrt((cx - wx) ^ 2 + (cy - wy) ^ 2) < ARRIVING_M
+    return near, not near
 end
 
 local function in_cinematic(): boolean
@@ -176,16 +230,24 @@ vise.on_tick(function(_dt: number)
             if lawful() then
                 lights_on_at_night(active_veh)
             end
-            -- Slow down at once, but speed up at most once a second: a limit may flicker.
-            local change = wanted_speed(active_veh) - speed
-            local new_speed = change < -0.5 or (change > 0.5 and now - speed_set_ms > 1000)
-            if (mode_changed or moved or new_speed) and not drive(active_veh, x, y, z) then
+            -- Each new task makes the AI start over, so not while it waits at a junction.
+            local ok, moving = pcall(vise.native.call, "ENTITY::GET_ENTITY_SPEED", "h->f32", active_veh)
+            local new_speed = math.abs(wanted_speed(active_veh) - speed) > 0.5 and not (ok and moving < 3)
+            local arriving, off_route = off_route_stage(active_veh)
+            local lost = off_route and now - stage_ms > STAGE_CHECK_MS
+            if not (arriving and ok and moving < 0.5) then
+                moving_ms = now
+            end
+            if now - moving_ms > PARKED_MS then
+                stop(ped, "arrived")
+            elseif (mode_changed or moved or new_speed or lost) and not drive(active_veh, x, y, z) then
                 stop(ped, "the game refused the new route")
             end
         end
     elseif toggled and can_start then
         if drive(veh :: string, x, y, z) then
             active_veh = veh
+            moving_ms = now
             say("Auto drive on: " .. MODES[mode])
         else
             say("Auto drive could not start")
