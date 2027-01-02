@@ -2,7 +2,7 @@
 --   sed '/^--INSERT/r auto_drive.luau' auto_drive_test.luau > run.luau && luau run.luau
 local ticks, unload, draw = {}, nil, nil
 local clock, keys = 0, {}
-local g = { wp = true, x = 100, cine = false, seat = "ped", veh = "car", drives = 0, clears = 0, limit = 20, speed = 0, flags = 0, blocked = 0, hints = 0, lights = 0, night = false, car = { 0, 0 } }
+local g = { wp = true, x = 100, cine = false, seat = "ped", veh = "car", drives = 0, clears = 0, limit = 20, speed = 0, flags = 0, blocked = 0, hints = 0, lights = 0, night = false, car = { 0, 0 }, route = {} }
 local env = {
     require = function(name)
         if name == "ui_kit" then
@@ -57,6 +57,13 @@ local env = {
                 if string.find(name, "PED::SET_DRIVER_") then local _, v = ...; g[name] = v; return end
                 if name == "ENTITY::GET_ENTITY_SPEED" then return g.v or 20 end
                 if name == "ENTITY::GET_ENTITY_COORDS" then return g.car[1], g.car[2], 0 end
+                if name == "PATH::_GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT" then return #g.route end
+                if name == "PATH::_GET_POINT_OF_ROUTE_IN_GPS_SLOT" then
+                    local _, index, out = ...
+                    local p = g.route[buffer.readi32(index, 0) + 1]
+                    buffer.writef32(out, 0, p[1]); buffer.writef32(out, 4, p[2])
+                    return true
+                end
                 error("unexpected native " .. name)
             end,
         },
@@ -138,8 +145,10 @@ g.lights = 1; step(); assert(g.lights == 1, "day: lights left alone")
 g.night = true; step(); assert(g.lights == 2, "night: lights on")
 toggle(); tap("RT"); toggle(); settles("a pedal while off changes nothing", 22.5)
 
-g.x = 1000; step(400); before = g.drives; for _ = 1, 20 do step(400) end; assert(g.drives == before and g.tx == 1000, "left alone on the route")
+g.x = 1000; step(400); before = g.drives; for _ = 1, 20 do step(400) end; assert(g.drives == before and math.abs(g.tx - 1000) < 2, "left alone on the route")
+local same = g.tx
 g.stage = 2; step(400); assert(g.drives == before + 1, "lost the route: asked again")
+assert(g.tx == same, "a moved target would start the autopilot over")
 g.stage = 2; step(400); step(400); assert(g.drives == before + 1, "but not at once")
 for _ = 1, 7 do step(400) end; assert(g.drives == before + 2, "again after a while")
 g.car = { 960, 0 }; g.stage = 2; for _ = 1, 20 do step(400) end; assert(g.drives == before + 2, "arriving is left to the game")
@@ -150,4 +159,17 @@ g.car = { 960, 0 }; g.stage = 2; for _ = 1, 4 do step(400) end; assert(g.clears 
 for _ = 1, 3 do step(400) end; assert(g.clears == cleared + 1, "parked: auto drive off")
 for _ = 1, 10 do step(400) end; assert(g.clears == cleared + 1, "once"); g.v = 20; g.car = { 0, 0 }; toggle(); step()
 tap("RT"); tap("RT"); tap("RT"); toggle(); assert(g["PED::SET_DRIVER_AGGRESSIVENESS"] == 0.5, "calm again when it stops")
+
+-- A missed turn: the route goes north and then east, the car goes on north.
+local function wait() for _ = 1, 10 do step(400) end end
+g.x = 900; g.y = 100; g.route = { { 0, 0 }, { 0, 100 }, { 900, 100 } }; g.car = { 0, 0 }; toggle()
+before = g.drives; local aim = g.tx
+g.car = { 20, 60 }; wait(); g.car = { 400, 110 }; wait(); assert(g.drives == before, "left alone between far points")
+tap("LT"); assert(g.drives == before + 1 and g.tx == aim, "a new speed keeps the route")
+before = g.drives; g.car = { 0, 160 }; g.route = { { 0, 160 }, { 0, 300 }, { 900, 300 }, { 900, 100 } }; wait()
+assert(g.drives == before + 1 and math.abs(g.tx - aim) > 1, "missed turn: the GPS's new route")
+aim = g.tx; g.car = { 0, 250 }; wait(); assert(g.drives == before + 1, "and it keeps to that one")
+g.car = { 0, 400 }; step(400); assert(g.drives == before + 2 and math.abs(g.tx - aim) > 1, "missed again")
+toggle(); aim = g.tx; toggle(); assert(math.abs(g.tx - aim) > 1, "switched on: the GPS's route of now"); toggle()
+g.route = {}; toggle(); before = g.drives; wait(); assert(g.drives == before, "no GPS route yet"); toggle()
 print("auto_drive: all checks passed")

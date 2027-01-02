@@ -31,9 +31,16 @@ local ROUTE_STAGE = 3
 local STAGE_CHECK_MS = 3000 -- each new request makes it start over, so not too often
 local ARRIVING_M = 60 -- it parks on the road, some way from the waypoint
 local PARKED_MS = 2000
+local GPS_SLOT = 0 -- the player's waypoint
+local OFF_ROUTE_M = 30 -- wide enough for big roads and overtaking
+-- The autopilot keeps its first route, even after a missed turn. It only takes the GPS's
+-- present one when its target moves by more than a metre.
+local NUDGE_M = 1.5
 
 local active_veh: string? = nil
 local wx, wy, wz = 0.0, 0.0, 0.0
+local route: { vector } = {} -- the GPS route when the autopilot last took one
+local nudge = 0.0
 local stage_ms = 0.0
 local moving_ms = 0.0 -- when the car last moved, or was still on its way
 local mode = 2
@@ -145,13 +152,56 @@ local function wanted_speed(veh: string): number
     return if MODES[mode] == "slow" then road_limit * SLOW_SHARE else road_limit
 end
 
-local function drive(veh: string, x: number, y: number, z: number): boolean
+local function gps_route(): { vector }
+    local points = {}
+    local ok, count = pcall(vise.native.call, "PATH::_GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT", "i32->i32", GPS_SLOT)
+    if not ok or type(count) ~= "number" then
+        return points
+    end
+    local index, out = buffer.create(4), buffer.create(16)
+    for i = 0, count - 1 do
+        buffer.writei32(index, 0, i)
+        local read, found = pcall(vise.native.call, "PATH::_GET_POINT_OF_ROUTE_IN_GPS_SLOT", "i32,buf,buf->b", GPS_SLOT, index, out)
+        if not read or found ~= true then
+            break
+        end
+        table.insert(points, vector.create(buffer.readf32(out, 0), buffer.readf32(out, 4), 0))
+    end
+    return points
+end
+
+local function left_route(veh: string): boolean
+    if #route < 2 then
+        route = gps_route() -- it was still being worked out
+        return false
+    end
+    local ok, cx, cy = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    if not ok then
+        return false
+    end
+    local car = vector.create(cx, cy, 0)
+    for i = 2, #route do
+        local from, way = route[i - 1], route[i] - route[i - 1]
+        local along = math.clamp(vector.dot(car - from, way) / math.max(0.01, vector.dot(way, way)), 0, 1)
+        if vector.magnitude(from + way * along - car) < OFF_ROUTE_M then
+            return false
+        end
+    end
+    return true
+end
+
+-- new_route: take the route the GPS shows now, instead of keeping the one it has.
+local function drive(veh: string, x: number, y: number, z: number, new_route: boolean): boolean
     wx, wy, wz = x, y, z
+    if new_route then
+        nudge = NUDGE_M - nudge
+        route = gps_route()
+    end
     set_driver(Vise.player_ped(), MODES[mode] == "reckless")
     speed = wanted_speed(veh)
     stage_ms = vise.perf.now_ms()
     local ok, err = pcall(vise.native.call, "TASK::_TASK_VEHICLE_AUTOPILOT_TO_COORD", "h,i32,v3,f32,i32->",
-        veh, ROUTE_STAGE, x, y, z, speed, if MODES[mode] == "reckless" then RECKLESS_FLAGS else ROAD_FLAGS)
+        veh, ROUTE_STAGE, x + nudge, y, z, speed, if MODES[mode] == "reckless" then RECKLESS_FLAGS else ROAD_FLAGS)
     if not ok then
         vise.log("auto_drive: the drive task failed: " .. tostring(err))
     end
@@ -234,18 +284,23 @@ vise.on_tick(function(_dt: number)
             local ok, moving = pcall(vise.native.call, "ENTITY::GET_ENTITY_SPEED", "h->f32", active_veh)
             local new_speed = math.abs(wanted_speed(active_veh) - speed) > 0.5 and not (ok and moving < 3)
             local arriving, off_route = off_route_stage(active_veh)
-            local lost = off_route and now - stage_ms > STAGE_CHECK_MS
+            local check = now - stage_ms > STAGE_CHECK_MS and not arriving
+            local missed = check and left_route(active_veh)
+            local lost = check and off_route
+            if missed then
+                vise.log("auto_drive: off the route, taking the GPS's present one")
+            end
             if not (arriving and ok and moving < 0.5) then
                 moving_ms = now
             end
             if now - moving_ms > PARKED_MS then
                 stop(ped, "arrived")
-            elseif (mode_changed or moved or new_speed or lost) and not drive(active_veh, x, y, z) then
+            elseif (mode_changed or moved or new_speed or lost or missed) and not drive(active_veh, x, y, z, moved or missed) then
                 stop(ped, "the game refused the new route")
             end
         end
     elseif toggled and can_start then
-        if drive(veh :: string, x, y, z) then
+        if drive(veh :: string, x, y, z, true) then
             active_veh = veh
             moving_ms = now
             say("Auto drive on: " .. MODES[mode])
